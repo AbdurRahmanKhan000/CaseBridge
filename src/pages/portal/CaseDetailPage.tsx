@@ -16,7 +16,7 @@ import {
   UserMinus,
 } from 'lucide-react';
 import { User, CasePriority, CaseStatus } from '../../types';
-import { store } from '../../services/store';
+import { store } from '../../services/appStore';
 import { StatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { Button } from '../../components/ui/Button';
 import { FormField, Textarea, Select } from '../../components/ui/FormField';
@@ -95,7 +95,7 @@ export const CaseDetailPage: React.FC<CaseDetailPageProps> = ({
     setActionSuccess(null);
   };
 
-  const handleStatusChange = (newStatus: CaseStatus) => {
+  const handleStatusChange = async (newStatus: CaseStatus) => {
     if (newStatus === currentCase.status) return;
     if (newStatus === 'Closed') {
       setIsCloseModalOpen(true);
@@ -106,56 +106,66 @@ export const CaseDetailPage: React.FC<CaseDetailPageProps> = ({
       showError(`Illegal transition: Cannot move directly from "${currentCase.status}" to "${newStatus}".`);
       return;
     }
-    const ok = store.updateCaseStatus(caseId, newStatus);
+    const ok = await store.updateCaseStatus(caseId, newStatus);
     if (ok) showNotification(`Status successfully transitioned to "${newStatus}".`);
+    else showError(store.getLastError() || 'The change could not be saved. Please try again.');
   };
 
-  const confirmCloseCase = () => {
-    const ok = store.updateCaseStatus(caseId, 'Closed');
+  const confirmCloseCase = async () => {
+    const ok = await store.updateCaseStatus(caseId, 'Closed');
     setIsCloseModalOpen(false);
     if (ok) showNotification('Case file formally closed and archived.');
+    else showError(store.getLastError() || 'The change could not be saved. Please try again.');
   };
 
-  const handlePriorityChange = (newPriority: CasePriority) => {
-    const ok = store.updateCasePriority(caseId, newPriority);
+  const handlePriorityChange = async (newPriority: CasePriority) => {
+    const ok = await store.updateCasePriority(caseId, newPriority);
     if (ok) showNotification(`Urgency priority adjusted to "${newPriority}".`);
+    else showError(store.getLastError() || 'The change could not be saved. Please try again.');
   };
 
-  const handleAssign = (targetUserId: string) => {
+  const handleAssign = async (targetUserId: string) => {
     if (!targetUserId) {
       setIsUnassignModalOpen(true);
       return;
     }
-    const ok = store.assignCase(caseId, targetUserId);
+    const ok = await store.assignCase(caseId, targetUserId);
     if (ok) {
       const u = users.find((x) => x.id === targetUserId);
       showNotification(`Case assigned to reviewer ${u?.fullName || 'Committee Member'}.`);
+    } else {
+      showError(store.getLastError() || 'The change could not be saved. Please try again.');
     }
   };
 
-  const confirmUnassign = () => {
-    const ok = store.assignCase(caseId, '');
+  const confirmUnassign = async () => {
+    const ok = await store.assignCase(caseId, '');
     setIsUnassignModalOpen(false);
     if (ok) showNotification('Case assignment removed. Case is now Unassigned.');
+    else showError(store.getLastError() || 'The change could not be saved. Please try again.');
   };
 
-  const handleSendOfficialResponse = (e: React.FormEvent) => {
+  const handleSendOfficialResponse = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!committeeMessage.trim()) return;
-    const ok = store.addCommitteeMessage(caseId, committeeMessage.trim(), false);
+    const ok = await store.addCommitteeMessage(caseId, committeeMessage.trim(), false);
     if (ok) {
       setCommitteeMessage('');
       showNotification('Official committee response delivered to student tracking portal.');
+    } else {
+      showError(store.getLastError() || 'The change could not be saved. Please try again.');
     }
   };
 
-  const handleAddInternalNote = (e: React.FormEvent) => {
+  const handleAddInternalNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!internalNote.trim()) return;
-    const ok = store.addCommitteeMessage(caseId, internalNote.trim(), true);
+    const ok = await store.addCommitteeMessage(caseId, internalNote.trim(), true);
     if (ok) {
       setInternalNote('');
       showNotification('Internal confidential deliberative note added.');
+    } else {
+      showError(store.getLastError() || 'The change could not be saved. Please try again.');
     }
   };
 
@@ -359,15 +369,15 @@ export const CaseDetailPage: React.FC<CaseDetailPageProps> = ({
                           <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
                           <span className="truncate font-medium text-slate-800">{att.fileName}</span>
                         </div>
-                        {att.dataUrl ? (
-                          <a
-                            href={att.dataUrl}
-                            download={att.fileName}
+                        {att.hasData ? (
+                          <button
+                            type="button"
+                            onClick={() => store.downloadAttachment(att)}
                             className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-700 font-medium shrink-0"
                           >
                             <Download className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>Download</span>
-                          </a>
+                          </button>
                         ) : (
                           <span className="text-slate-400 text-[11px]">Protected file</span>
                         )}

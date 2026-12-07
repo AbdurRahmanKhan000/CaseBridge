@@ -52,6 +52,8 @@ export interface Attachment {
   fileSizeBytes: number;
   mimeType: string;
   dataUrl?: string;
+  /** True when the file content is held on the server and can be fetched by an authorised viewer. */
+  hasData?: boolean;
   createdAt: string;
 }
 

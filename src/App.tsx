@@ -20,9 +20,10 @@ import { AdminCategoriesPage } from './pages/portal/AdminCategoriesPage';
 import { AdminSettingsPage } from './pages/portal/AdminSettingsPage';
 import { AdminAuditPage } from './pages/portal/AdminAuditPage';
 import { ErrorView } from './pages/ErrorPages';
-import { store } from './services/store';
+import { store } from './services/appStore';
 import { User } from './types';
 import { StaffPortalGate } from './components/StaffPortalGate';
+import { LoadingState } from './components/ui/FeedbackStates';
 
 export default function App() {
   const [currentPath, setCurrentPath] = useState<string>(() => {
@@ -34,19 +35,32 @@ export default function App() {
 
   const [currentUser, setCurrentUser] = useState<User | null>(() => store.getCurrentUser());
   const [isPortalUnlocked, setIsPortalUnlocked] = useState(false);
+  const [isReady, setIsReady] = useState(false);
+  const [, setStoreVersion] = useState(0);
   const categories = store.getCategories(true);
 
   // Sync with browser history
   useEffect(() => {
-    store.syncUsersFromDatabase().then(() => {
+    // Everything is read from the shared database through the server.
+    const unsubscribe = store.subscribe(() => {
       setCurrentUser(store.getCurrentUser());
+      setStoreVersion((v) => v + 1);
     });
+    store.init().finally(() => setIsReady(true));
+    // Staff screens pick up new reports and student messages without a manual reload.
+    const refreshTimer = window.setInterval(() => {
+      if (window.location.pathname.startsWith('/portal')) store.refresh();
+    }, 30000);
     const handlePopState = () => {
       setCurrentPath(window.location.pathname || '/');
       setCurrentUser(store.getCurrentUser());
     };
     window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      window.clearInterval(refreshTimer);
+      unsubscribe();
+    };
   }, []);
 
   const navigate = (path: string) => {
@@ -55,6 +69,7 @@ export default function App() {
       window.history.pushState({}, '', path);
       window.scrollTo(0, 0);
     }
+    if (path.startsWith('/portal')) store.refresh();
   };
 
   const handleLoginSuccess = (user: User) => {
@@ -63,7 +78,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
-    store.logoutUser();
+    void store.logoutUser();
     setCurrentUser(null);
     setIsPortalUnlocked(false);
     navigate('/');
@@ -71,6 +86,9 @@ export default function App() {
 
   // Route Dispatcher
   const renderRoute = () => {
+    if (!isReady) {
+      return <LoadingState message="Loading CaseBridge..." className="py-24" />;
+    }
     // 1. Staff Portal Routes
     if (currentPath.startsWith('/portal')) {
       if (!isPortalUnlocked) {

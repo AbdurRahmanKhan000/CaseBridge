@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Category } from '../../types';
-import { store } from '../../services/store';
+import { store } from '../../services/appStore';
 import { Layers, Plus, CheckCircle2, Edit2 } from 'lucide-react';
 
 export const AdminCategoriesPage: React.FC = () => {
@@ -15,16 +15,20 @@ export const AdminCategoriesPage: React.FC = () => {
     setCategories(store.getCategories(false));
   };
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
 
-    store.addCategory({
+    const created = await store.addCategory({
       name: name.trim(),
       description: description.trim(),
       slaDays: Number(slaDays) || 7,
       isActive: true,
     });
+    if (!created) {
+      setMessage(store.getLastError() || 'The category could not be added.');
+      return;
+    }
 
     setMessage(`Category "${name}" successfully added.`);
     setShowAddModal(false);
@@ -33,15 +37,15 @@ export const AdminCategoriesPage: React.FC = () => {
     refreshCats();
   };
 
-  const handleToggleActive = (cat: Category) => {
-    store.updateCategory(cat.id, { isActive: !cat.isActive });
-    setMessage(`Updated status for "${cat.name}"`);
+  const handleToggleActive = async (cat: Category) => {
+    const ok = await store.updateCategory(cat.id, { isActive: !cat.isActive });
+    setMessage(ok ? `Updated status for "${cat.name}"` : store.getLastError() || 'The change could not be saved.');
     refreshCats();
   };
 
-  const handleUpdateSla = (cat: Category, newSla: number) => {
-    store.updateCategory(cat.id, { slaDays: newSla });
-    setMessage(`SLA for "${cat.name}" updated to ${newSla} days`);
+  const handleUpdateSla = async (cat: Category, newSla: number) => {
+    const ok = await store.updateCategory(cat.id, { slaDays: newSla });
+    setMessage(ok ? `SLA for "${cat.name}" updated to ${newSla} days` : store.getLastError() || 'The change could not be saved.');
     refreshCats();
   };
 

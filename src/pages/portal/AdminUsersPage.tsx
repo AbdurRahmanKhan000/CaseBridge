@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { User, UserRole } from '../../types';
-import { store } from '../../services/store';
+import { store } from '../../services/appStore';
 import { Users, UserPlus, Shield, CheckCircle2, XCircle } from 'lucide-react';
 
 interface AdminUsersPageProps {
@@ -20,17 +20,21 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ currentUser }) =
     setUsers(store.getUsers());
   };
 
-  const handleCreateUser = (e: React.FormEvent) => {
+  const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newEmail.trim() || !newFullName.trim()) return;
 
-    store.addUser({
+    const created = await store.addUser({
       email: newEmail.trim(),
       fullName: newFullName.trim(),
       department: newDepartment.trim() || 'Ethics & Integrity Office',
       role: newRole,
       isActive: true,
     });
+    if (!created) {
+      setMessage(store.getLastError() || 'The staff account could not be created.');
+      return;
+    }
 
     setMessage(`New committee member ${newFullName} successfully provisioned.`);
     setShowAddModal(false);
@@ -40,16 +44,16 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ currentUser }) =
     refreshUsers();
   };
 
-  const handleToggleActive = (user: User) => {
-    store.updateUser(user.id, { isActive: !user.isActive });
-    setMessage(`Updated status for ${user.fullName}`);
+  const handleToggleActive = async (user: User) => {
+    const ok = await store.updateUser(user.id, { isActive: !user.isActive });
+    setMessage(ok ? `Updated status for ${user.fullName}` : store.getLastError() || 'The change could not be saved.');
     refreshUsers();
   };
 
   const handleChangeRole = async (userId: string, role: UserRole) => {
     const updatedUser = await store.updateUserInDatabase(userId, { role });
     if (!updatedUser) {
-      setMessage('Role update could not be saved to shared storage.');
+      setMessage(store.getLastError() || 'Role update could not be saved to shared storage.');
       return;
     }
     setMessage('Role updated across CaseBridge.');

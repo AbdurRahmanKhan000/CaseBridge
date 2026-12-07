@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Search, Filter, AlertTriangle, ArrowRight, UserCheck, Inbox } from 'lucide-react';
 import { User, CasePriority, CaseStatus } from '../../types';
-import { store } from '../../services/store';
+import { store } from '../../services/appStore';
 import { StatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from '../../components/ui/Table';
 import { Button } from '../../components/ui/Button';

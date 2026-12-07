@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { store } from '../../services/store';
+import { store } from '../../services/appStore';
 import { History, Download, Search, Filter, ShieldCheck } from 'lucide-react';
 import { CaseAuditLog } from '../../types';
 

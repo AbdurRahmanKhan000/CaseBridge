@@ -1,7 +1,7 @@
 import React from 'react';
 import { Inbox, Clock, AlertTriangle, CheckCircle2, ShieldAlert, ArrowRight, UserCheck, FileText } from 'lucide-react';
 import { User } from '../../types';
-import { store } from '../../services/store';
+import { store } from '../../services/appStore';
 import { StatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';

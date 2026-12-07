@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { store } from '../../services/store';
+import { store } from '../../services/appStore';
 import { Settings, Save, CheckCircle2, RotateCcw } from 'lucide-react';
 import { SystemSettings } from '../../types';
 
@@ -7,16 +7,20 @@ export const AdminSettingsPage: React.FC = () => {
   const [settings, setSettings] = useState<SystemSettings>(store.getSettings());
   const [saved, setSaved] = useState(false);
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    store.updateSettings(settings);
+    const ok = await store.updateSettings(settings);
+    if (!ok) {
+      window.alert(store.getLastError() || 'The settings could not be saved.');
+      return;
+    }
     setSaved(true);
     setTimeout(() => setSaved(false), 3000);
   };
 
-  const handleResetData = () => {
-    if (window.confirm('Reset all demo cases, users, and audit logs to original factory test data?')) {
-      store.resetToFactoryDefaults();
+  const handleResetData = async () => {
+    if (window.confirm('Restore the default settings and the default categories? Cases, staff accounts and audit records are kept.')) {
+      await store.resetToFactoryDefaults();
       setSettings(store.getSettings());
       setSaved(true);
       window.location.reload();

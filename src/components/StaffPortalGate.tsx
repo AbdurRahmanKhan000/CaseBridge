@@ -1,23 +1,29 @@
 import React, { FormEvent, useState } from 'react';
 import { LockKeyhole } from 'lucide-react';
 import { Logo } from './ui/Logo';
+import { store } from '../services/appStore';
 
 interface StaffPortalGateProps {
   onUnlock: () => void;
 }
 
-const PORTAL_PASSWORD = 'ARK Ecosystem';
 
 export const StaffPortalGate: React.FC<StaffPortalGateProps> = ({ onUnlock }) => {
   const [password, setPassword] = useState('');
   const [hasError, setHasError] = useState(false);
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const isCorrect = password === PORTAL_PASSWORD;
-    setHasError(!isCorrect);
+  const [isChecking, setIsChecking] = useState(false);
 
-    if (isCorrect) {
+  // The password is checked on the server; it is never present in this page's code.
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isChecking) return;
+    setIsChecking(true);
+    const result = await store.unlockPortal(password);
+    setIsChecking(false);
+    setHasError(!result.success);
+
+    if (result.success) {
       onUnlock();
     }
   };

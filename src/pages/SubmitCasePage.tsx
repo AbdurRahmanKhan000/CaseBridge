@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Shield, Lock, Upload, X, Copy, Check, FileText, ArrowRight, Download, Info } from 'lucide-react';
 import { Category, CasePriority } from '../types';
-import { store } from '../services/store';
+import { store } from '../services/appStore';
 import { Button } from '../components/ui/Button';
 import { FormField, TextInput, Textarea, Select } from '../components/ui/FormField';
 import { Alert } from '../components/ui/Alert';
@@ -36,6 +36,7 @@ export const SubmitCasePage: React.FC<SubmitCasePageProps> = ({ categories, onNa
   // Success state
   const [createdCode, setCreatedCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [attachmentWarning, setAttachmentWarning] = useState<string | null>(null);
 
   const allowedExtensions = ['.pdf', '.png', '.jpg', '.jpeg'];
   const allowedMimeTypes = ['application/pdf', 'image/png', 'image/jpeg'];
@@ -114,7 +115,7 @@ export const SubmitCasePage: React.FC<SubmitCasePageProps> = ({ categories, onNa
     setIsSubmitting(true);
     setSubmissionError(null);
     try {
-      const { rawTrackingCode } = await store.submitAnonymousCase({
+      const { rawTrackingCode, attachmentWarning: warning } = await store.submitAnonymousCase({
         categoryId,
         priority,
         subject,
@@ -124,10 +125,15 @@ export const SubmitCasePage: React.FC<SubmitCasePageProps> = ({ categories, onNa
         attachments,
       });
 
+      setAttachmentWarning(warning || null);
       setCreatedCode(rawTrackingCode);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
-      setSubmissionError('Unable to complete case submission. Please review your entries and try again.');
+      setSubmissionError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to complete case submission. Please review your entries and try again.'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -180,6 +186,8 @@ export const SubmitCasePage: React.FC<SubmitCasePageProps> = ({ categories, onNa
             Your grievance report has been encrypted and queued for independent committee review. No personal identifying information was persisted.
           </p>
         </div>
+
+        {attachmentWarning && <Alert variant="error">{attachmentWarning}</Alert>}
 
         {/* Vital Instruction Card */}
         <Card className="border-blue-200 bg-blue-50/40 p-6 sm:p-8 space-y-6">

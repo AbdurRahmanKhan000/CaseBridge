@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Shield, Clock, MessageSquare, Send, FileText, ArrowLeft, Download, Check, Copy } from 'lucide-react';
 import { Case } from '../types';
 import { StatusBadge, PriorityBadge } from '../components/StatusBadge';
-import { store } from '../services/store';
+import { store } from '../services/appStore';
 import { Button } from '../components/ui/Button';
 import { FormField, Textarea } from '../components/ui/FormField';
 import { Alert } from '../components/ui/Alert';
@@ -56,7 +56,7 @@ export const CaseDetailsStudentPage: React.FC<CaseDetailsStudentPageProps> = ({
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  const handleSendMessage = (e: React.FormEvent) => {
+  const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!caseData || !replyMessage.trim()) return;
 
@@ -64,11 +64,11 @@ export const CaseDetailsStudentPage: React.FC<CaseDetailsStudentPageProps> = ({
     setMessageError(null);
     setMessageSuccess(null);
 
-    const success = store.addStudentMessage(caseData.id, replyMessage.trim());
+    const success = await store.addStudentMessage(trackingCode, replyMessage.trim());
     if (success) {
       setReplyMessage('');
       setMessageSuccess('Your follow-up statement was securely delivered to the review committee.');
-      loadCase();
+      await loadCase();
     } else {
       setMessageError('Unable to send follow-up message at this time. Please try again.');
     }
@@ -236,15 +236,15 @@ export const CaseDetailsStudentPage: React.FC<CaseDetailsStudentPageProps> = ({
                       </span>
                     </div>
 
-                    {att.dataUrl ? (
-                      <a
-                        href={att.dataUrl}
-                        download={att.fileName}
+                    {att.hasData ? (
+                      <button
+                        type="button"
+                        onClick={() => store.downloadAttachment(att, trackingCode)}
                         className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-700 font-medium shrink-0 px-2 py-1 rounded hover:bg-blue-50 transition-colors"
                       >
                         <Download className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Download</span>
-                      </a>
+                      </button>
                     ) : (
                       <span className="text-slate-400 text-[11px]">Protected file</span>
                     )}

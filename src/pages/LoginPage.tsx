@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Lock, ArrowRight, CheckCircle2, Mail, RefreshCw, KeyRound, Loader2 } from 'lucide-react';
 import { User } from '../types';
-import { store } from '../services/store';
+import { store } from '../services/appStore';
 import { Button } from '../components/ui/Button';
 import { FormField, TextInput } from '../components/ui/FormField';
 import { Alert } from '../components/ui/Alert';
@@ -14,7 +14,7 @@ interface LoginPageProps {
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onNavigate }) => {
-  const allUsers = store.getUsers();
+  const [allUsers, setAllUsers] = useState<User[]>(() => store.getUsers());
   // Display only the approved institutional staff reviewers
   const users = allUsers.filter((u) => !u.email.endsWith('@university.edu'));
   const [selectedUserId, setSelectedUserId] = useState<string>(users[0]?.id || '');
@@ -27,6 +27,23 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onNavigate
   const [isVerifying, setIsVerifying] = useState(false);
 
   const [cooldown, setCooldown] = useState(0);
+
+  // The approved staff list comes from the server after the portal password step.
+  useEffect(() => {
+    let active = true;
+    store.loadStaffDirectory().then((list) => {
+      if (!active) return;
+      setAllUsers(list);
+      const visible = list.filter((u) => !u.email.endsWith('@university.edu'));
+      if (visible[0]) {
+        setSelectedUserId((prev) => prev || visible[0].id);
+        setEmail((prev) => prev || visible[0].email);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSelectStaff = (user: User) => {
     setSelectedUserId(user.id);
@@ -50,46 +67,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onNavigate
     setIsSending(true);
 
     try {
-      const res = store.requestLoginOtp(cleanEmail);
+      // The code is created, stored and emailed by the server. It never passes through this page.
+      const res = await store.requestLoginOtp(cleanEmail);
       if (!res.success) {
-        setError(res.error || 'Unregistered email address. Access is restricted to approved staff accounts.');
-        setIsSending(false);
-        return;
-      }
-
-      const matchedUser = store.findUserByEmail(cleanEmail);
-
-      // Dispatch real email via backend SMTP endpoint to the exact address entered
-      try {
-        const mailRes = await fetch('/api/send-otp', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: cleanEmail,
-            code: res.debugOtp,
-            staffName: matchedUser?.fullName || 'Staff Member',
-          }),
-        });
-
-        const contentType = mailRes.headers.get('content-type') || '';
-        if (!contentType.includes('application/json')) {
-          setError('The backend email service endpoint is not responding with JSON. Please try again.');
-          setIsSending(false);
-          return;
-        }
-
-        const mailData = await mailRes.json();
-        if (!mailRes.ok || !mailData.success) {
-          const backendError = String(mailData?.error || 'Failed to dispatch email. Please verify SMTP settings and try again.');
-          const helpfulError = backendError.includes('Email delivery failed')
-            ? `${backendError} If you use Gmail, SMTP_USER and SMTP_FROM_EMAIL must be the same account and SMTP_PASSWORD must be a Google App Password.`
-            : backendError;
-          setError(helpfulError);
-          setIsSending(false);
-          return;
-        }
-      } catch (mailErr: any) {
-        setError(`Failed to reach email service: ${mailErr?.message || 'Network error'}. Please try again.`);
+        const backendError = String(res.error || 'Unregistered email address. Access is restricted to approved staff accounts.');
+        const helpfulError = backendError.includes('Email delivery failed')
+          ? `${backendError} If you use Gmail, SMTP_USER and SMTP_FROM_EMAIL must be the same account and SMTP_PASSWORD must be a Google App Password.`
+          : backendError;
+        setError(helpfulError);
         setIsSending(false);
         return;
       }
@@ -112,7 +97,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onNavigate
     }
   };
 
-  const handleVerifyOtp = (e: React.FormEvent) => {
+  const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
@@ -124,7 +109,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onNavigate
 
     setIsVerifying(true);
     try {
-      const res = store.verifyLoginOtp(email, cleanCode);
+      const res = await store.verifyLoginOtp(email, cleanCode);
       if (!res.success || !res.user) {
         setError(res.error || 'Invalid verification code. Please check your email and try again.');
         return;
