@@ -21,7 +21,7 @@ function getDb(): Db | null {
     pool = new pg.Pool({
       connectionString: url,
       max: 2,
-      idleTimeoutMillis: 5000,
+      idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 10000,
       ssl: local ? undefined : { rejectUnauthorized: false },
     });
