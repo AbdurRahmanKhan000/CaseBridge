@@ -62,8 +62,11 @@ CREATE TABLE IF NOT EXISTS cb_cases (
   created_at       timestamptz NOT NULL DEFAULT now(),
   updated_at       timestamptz NOT NULL DEFAULT now(),
   resolved_at      timestamptz,
-  escalated_at     timestamptz
+  escalated_at     timestamptz,
+  overdue_alert_at timestamptz
 );
+-- Added 2026-12-07 (overdue email alert, sent once per case). Harmless when the column already exists.
+ALTER TABLE cb_cases ADD COLUMN IF NOT EXISTS overdue_alert_at timestamptz;
 CREATE INDEX IF NOT EXISTS cb_cases_assigned_idx ON cb_cases (assigned_to_id);
 CREATE INDEX IF NOT EXISTS cb_cases_created_idx ON cb_cases (created_at DESC);
 

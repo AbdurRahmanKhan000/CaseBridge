@@ -94,7 +94,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
                   onClick={() => onNavigate('/about')}
                   className="hover:text-white transition-colors text-left"
                 >
-                  About & ARK Ecosystem
+                  About CaseBridge
                 </button>
               </li>
               <li>

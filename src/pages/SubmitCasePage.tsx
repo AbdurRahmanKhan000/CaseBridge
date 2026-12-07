@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { TrackingQr } from '../components/TrackingQr';
 import { Shield, Lock, Upload, X, Copy, Check, FileText, ArrowRight, Download, Info } from 'lucide-react';
 import { Category, CasePriority } from '../types';
 import { store } from '../services/appStore';
@@ -225,6 +226,8 @@ export const SubmitCasePage: React.FC<SubmitCasePageProps> = ({ categories, onNa
                 Download Receipt (.txt)
               </Button>
             </div>
+
+            <TrackingQr code={createdCode} />
           </div>
 
           <Alert variant="warning" title="Important Notice on Code Recovery">

@@ -41,6 +41,8 @@ export interface CoreDeps {
   env: Record<string, string | undefined>;
   /** Delivers the sign-in code. Throws an Error with a user-readable message (and optional .status) on failure. */
   sendOtp: (to: string, staffName: string, code: string) => Promise<void>;
+  /** Delivers a staff alert (assignment, overdue). Optional: without it no alert mail is sent. */
+  sendAlert?: (to: string, subject: string, text: string, html: string) => Promise<void>;
   now?: () => number;
 }
 
@@ -52,12 +54,16 @@ export interface CoreRequest {
   ip: string;
   /** True when the request arrived over HTTPS (adds the Secure flag to cookies). */
   secure: boolean;
+  /** Public address of the site (https://host), used only for the portal link in staff alert mails. */
+  origin?: string;
 }
 
 export interface CoreResponse {
   status: number;
   body: any;
   setCookies: string[];
+  /** Alert mails still being sent. They never change the response; the host lets them finish. */
+  background: Promise<void>[];
 }
 
 const SESSION_COOKIE = 'cb_session';
@@ -160,19 +166,24 @@ function mapAudit(r: any) {
 
 export async function handle(req: CoreRequest, deps: CoreDeps): Promise<CoreResponse> {
   const setCookies: string[] = [];
+  const background: Promise<void>[] = [];
   try {
-    const body = await run(req, deps, setCookies);
-    return { status: 200, body, setCookies };
+    const body = await run(req, deps, setCookies, background);
+    return { status: 200, body, setCookies, background };
   } catch (err) {
     if (err instanceof HttpError) {
-      return { status: err.status, body: { success: false, error: err.message, ...(err.extra || {}) }, setCookies };
+      return { status: err.status, body: { success: false, error: err.message, ...(err.extra || {}) }, setCookies, background };
     }
     console.error('[CaseBridge API]', err instanceof Error ? err.message : 'Unknown error');
-    return { status: 500, body: { success: false, error: 'The server could not complete this request. Please try again.' }, setCookies };
+    return { status: 500, body: { success: false, error: 'The server could not complete this request. Please try again.' }, setCookies, background };
   }
 }
 
-async function run(req: CoreRequest, deps: CoreDeps, setCookies: string[]): Promise<any> {
+const SWEEP_INTERVAL_MS = 10 * 60 * 1000;
+const escapeHtml = (value: string) =>
+  value.replace(/[&<>'"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[ch] ?? ch);
+
+async function run(req: CoreRequest, deps: CoreDeps, setCookies: string[], background: Promise<void>[]): Promise<any> {
   const { db, env } = deps;
   const now = () => (deps.now ? deps.now() : Date.now());
   const body = req.body && typeof req.body === 'object' ? req.body : {};
@@ -370,9 +381,59 @@ async function run(req: CoreRequest, deps: CoreDeps, setCookies: string[]): Prom
     };
   };
 
-  const staffSnapshot = async (user: StaffUser) => {
-    const t = now();
-    // Escalation: flag every case whose deadline has passed and record it once.
+  // ---------- staff alert mails ----------
+  // An alert never carries case content: no subject, description, message or tracking code.
+  // Only the staff reference, category, priority, deadline and a link to the portal.
+  const portalLink = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(req.origin || '') ? `${req.origin}/portal` : '';
+  const alertMail = (to: string, name: string, headline: string, c: { case_ref: string; category_name: string; priority: string; deadline_at: unknown }) => {
+    const lines: Array<[string, string]> = [
+      ['Reference', c.case_ref],
+      ['Category', c.category_name],
+      ['Priority', c.priority],
+      ['Deadline', `${iso(c.deadline_at).slice(0, 16).replace('T', ' ')} UTC`],
+    ];
+    const tail = 'For privacy this email contains no case details. Sign in to the Staff Portal to read the case.';
+    const text =
+      `Hello ${name},\n\n${headline}\n\n` +
+      lines.map(([k, v]) => `${k}: ${v}`).join('\n') +
+      `\n\n${tail}` +
+      (portalLink ? `\n${portalLink}` : '') +
+      '\n';
+    const html =
+      `<p>Hello <strong>${escapeHtml(name)}</strong>,</p><p>${escapeHtml(headline)}</p><table cellpadding="4">` +
+      lines.map(([k, v]) => `<tr><td><strong>${k}</strong></td><td>${escapeHtml(v)}</td></tr>`).join('') +
+      `</table><p>${tail}</p>` +
+      (portalLink ? `<p><a href="${portalLink}">Open the Staff Portal</a></p>` : '');
+    return { to, text, html };
+  };
+  /** Starts the mails after the database work. A failed mail never fails the staff member's action. */
+  const sendInBackground = (subject: string, mails: Array<{ to: string; text: string; html: string }>, onAllFailed?: () => Promise<unknown>) => {
+    const send = deps.sendAlert;
+    if (!send || mails.length === 0) return;
+    background.push(
+      (async () => {
+        let delivered = 0;
+        for (const m of mails) {
+          try {
+            await send(m.to, subject, m.text, m.html);
+            delivered += 1;
+          } catch (err) {
+            console.error('[CaseBridge alert mail]', err instanceof Error ? err.name : 'UnknownError');
+          }
+        }
+        if (delivered === 0 && onAllFailed) {
+          try {
+            await onAllFailed();
+          } catch {
+            /* nothing more to do */
+          }
+        }
+      })()
+    );
+  };
+
+  /** Flags cases whose deadline has passed and records it once (audit entry). */
+  const escalateOverdue = async (t: number) => {
     const due = await db.query(
       `UPDATE cb_cases SET escalated_at = $1 WHERE escalated_at IS NULL AND deadline_at < $1 AND status NOT IN ('Resolved', 'Closed')
        RETURNING id, case_ref, deadline_at`,
@@ -388,6 +449,54 @@ async function run(req: CoreRequest, deps: CoreDeps, setCookies: string[]): Prom
         details: `Resolution deadline (${iso(c.deadline_at).slice(0, 10)}) exceeded. Escalated to Committee Lead.`,
       });
     }
+  };
+
+  /**
+   * Overdue alert sweep. Runs at most once every 10 minutes for the whole system
+   * (the turn is taken in the database), and each overdue case is mailed once only.
+   * Any failure here is swallowed: it must never break the request that triggered it.
+   */
+  const overdueSweep = async () => {
+    try {
+      const t = now();
+      const turn = await db.query(
+        `INSERT INTO cb_rate_limits (key, attempts, window_start) VALUES ('sweep:overdue', 1, $1)
+         ON CONFLICT (key) DO UPDATE SET window_start = EXCLUDED.window_start, attempts = cb_rate_limits.attempts + 1
+         WHERE cb_rate_limits.window_start <= $2
+         RETURNING key`,
+        [new Date(t).toISOString(), new Date(t - SWEEP_INTERVAL_MS).toISOString()]
+      );
+      if (turn.rows.length === 0) return;
+      await escalateOverdue(t);
+      const claimed = await db.query(
+        `UPDATE cb_cases SET overdue_alert_at = $1
+         WHERE overdue_alert_at IS NULL AND escalated_at IS NOT NULL AND deadline_at < $1 AND status NOT IN ('Resolved', 'Closed')
+         RETURNING id, case_ref, category_name, priority, deadline_at`,
+        [new Date(t).toISOString()]
+      );
+      if (claimed.rows.length === 0 || !deps.sendAlert) return;
+      let leads = (await db.query(`SELECT email, full_name FROM cb_staff_users WHERE is_active = true AND role = 'COMMITTEE_LEAD' ORDER BY created_at, id`)).rows;
+      if (leads.length === 0) {
+        leads = (await db.query(`SELECT email, full_name FROM cb_staff_users WHERE is_active = true AND role = 'SYSTEM_ADMIN' ORDER BY created_at, id`)).rows;
+      }
+      for (const c of claimed.rows) {
+        sendInBackground(
+          `CaseBridge: case ${c.case_ref} is overdue`,
+          leads.map((l) => alertMail(l.email, l.full_name, 'A case has passed its response deadline and needs your attention.', c)),
+          // If no mail could be delivered at all, the case is released so a later sweep tries again.
+          () => db.query('UPDATE cb_cases SET overdue_alert_at = NULL WHERE id = $1', [c.id])
+        );
+      }
+    } catch (err) {
+      console.error('[CaseBridge overdue sweep]', err instanceof Error ? err.message.slice(0, 120) : 'Unknown error');
+    }
+  };
+
+  const staffSnapshot = async (user: StaffUser) => {
+    const t = now();
+    // Escalation: flag every case whose deadline has passed and record it once.
+    await escalateOverdue(t);
+    await overdueSweep();
 
     const seeAll = user.role !== 'COMMITTEE_MEMBER';
     const scope = seeAll ? null : user.id;
@@ -692,7 +801,7 @@ async function run(req: CoreRequest, deps: CoreDeps, setCookies: string[]): Prom
         actionType: 'STAFF_LOGIN_OTP_REQUESTED',
         actorRole: row.role,
         actorName: row.full_name,
-        details: `Login OTP verification code dispatched for ${row.email} (ARK Ecosystem — CaseBridge).`,
+        details: `Login OTP verification code dispatched for ${row.email} (CaseBridge).`,
       });
       return { success: true, message: `A 5-digit verification code has been dispatched to ${email}. Code expires in 5 minutes.` };
     }
@@ -742,6 +851,13 @@ async function run(req: CoreRequest, deps: CoreDeps, setCookies: string[]): Prom
         await audit({ actionType: 'STAFF_LOGOUT', actorRole: user.role, actorName: user.fullName, details: `Staff member logged out: ${user.fullName}` });
       }
       setCookies.push(cookie(SESSION_COOKIE, '', 0), cookie(GATE_COOKIE, '', 0));
+      return { success: true };
+    }
+
+    // ===== housekeeping =====
+    // Safe to be public: it only runs the throttled overdue sweep and returns no data.
+    case 'sweep': {
+      await overdueSweep();
       return { success: true };
     }
 
@@ -828,6 +944,12 @@ async function run(req: CoreRequest, deps: CoreDeps, setCookies: string[]): Prom
           ? `Case reassigned to ${target.full_name} (${target.role}) by ${user.fullName}`
           : `Case assigned to ${target.full_name} (${target.role}) by ${user.fullName}`,
       });
+      // Tell the member by email (not when they assign a case to themselves, or it was already theirs).
+      if (target.is_active && target.id !== user.id && c.assigned_to_id !== target.id) {
+        sendInBackground(`CaseBridge: case ${c.case_ref} assigned to you`, [
+          alertMail(target.email, target.full_name, 'A case has been assigned to you for review.', c),
+        ]);
+      }
       return { success: true, snapshot: await staffSnapshot(user) };
     }
 

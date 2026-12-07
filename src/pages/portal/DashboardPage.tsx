@@ -6,6 +6,8 @@ import { StatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Alert } from '../../components/ui/Alert';
+import { DashboardCharts } from '../../components/DashboardCharts';
+import { computeDashboardStats } from '../../services/dashboardStats';
 
 interface DashboardPageProps {
   currentUser: User;
@@ -29,6 +31,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ currentUser, onNav
   const myAssignedCases = accessibleCases.filter(
     (c) => c.assignedToId === currentUser.id && c.status !== 'Closed' && c.status !== 'Resolved'
   );
+
+  // Charts use the same cases as the count boxes above (a member's charts cover only their assigned cases).
+  const chartStats = computeDashboardStats(accessibleCases, store.getCategories(true).map((c) => c.name));
 
   return (
     <div className="space-y-8 animate-fade-in">
@@ -117,6 +122,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ currentUser, onNav
           <span className="text-xs text-slate-400">Findings documented</span>
         </div>
       </div>
+
+      {/* Charts: by category, by status, average days to resolve */}
+      <DashboardCharts stats={chartStats} />
 
       {/* Two Columns: Assigned to Me + Recent Caseload */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">

@@ -24,6 +24,7 @@ import { store } from './services/appStore';
 import { User } from './types';
 import { StaffPortalGate } from './components/StaffPortalGate';
 import { LoadingState } from './components/ui/FeedbackStates';
+import { QuickExitBar } from './components/QuickExit';
 
 export default function App() {
   const [currentPath, setCurrentPath] = useState<string>(() => {
@@ -293,12 +294,16 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 font-sans">
       {!isStaffArea && (
-        <Navbar
-          currentPath={currentPath}
-          onNavigate={navigate}
-          currentUser={currentUser}
-          onLogout={handleLogout}
-        />
+        <div className="sticky top-0 z-40">
+          {/* Quick Exit sits above the menu on every public and student page, never in the staff portal. */}
+          {currentPath !== '/login' && <QuickExitBar />}
+          <Navbar
+            currentPath={currentPath}
+            onNavigate={navigate}
+            currentUser={currentUser}
+            onLogout={handleLogout}
+          />
+        </div>
       )}
 
       <main className="flex-1">

@@ -8,7 +8,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import pg from 'pg';
 import { handle, type Db } from '../server/core.js';
 import { sameOrigin, toCoreRequest } from '../server/http.js';
-import { sendOtpMail } from '../server/mail.js';
+import { sendAlertMail, sendOtpMail } from '../server/mail.js';
 
 let pool: pg.Pool | null = null;
 
@@ -33,7 +33,10 @@ function getDb(): Db | null {
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store');
-  if (req.method !== 'POST') {
+  const action = String(Array.isArray(req.query.action) ? req.query.action[0] : req.query.action || '');
+  // Vercel's daily cron calls GET /api/cb?action=sweep. Nothing else is allowed by GET.
+  const isCronSweep = req.method === 'GET' && action === 'sweep';
+  if (req.method !== 'POST' && !isCronSweep) {
     return res.status(405).json({ success: false, error: 'Method not allowed.' });
   }
   if (!sameOrigin(req.headers)) {
@@ -41,7 +44,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   let body: unknown;
   try {
-    body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+    body = isCronSweep ? {} : typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
   } catch {
     return res.status(400).json({ success: false, error: 'Request body must be valid JSON.' });
   }
@@ -49,12 +52,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!db) {
     return res.status(503).json({ success: false, error: 'The shared database is not configured (DATABASE_URL).' });
   }
-  const action = String(Array.isArray(req.query.action) ? req.query.action[0] : req.query.action || '');
   const result = await handle(toCoreRequest(action, body, req.headers, req.socket?.remoteAddress), {
     db,
     env: process.env,
     sendOtp: (to, name, code) => sendOtpMail(process.env, to, name, code),
+    sendAlert: (to, subject, text, html) => sendAlertMail(process.env, to, subject, text, html),
   });
+  // Alert mails are sent after the database work. Where the host can keep the function
+  // alive after the response (Vercel waitUntil) the user does not wait for them.
+  if (result.background.length > 0) {
+    const pending = Promise.allSettled(result.background);
+    const ctx = (globalThis as any)[Symbol.for('@vercel/request-context')]?.get?.();
+    if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(pending);
+    else await pending;
+  }
   if (result.setCookies.length > 0) res.setHeader('Set-Cookie', result.setCookies);
   return res.status(result.status).json(result.body);
 }

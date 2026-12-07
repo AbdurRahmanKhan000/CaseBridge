@@ -2,5 +2,8 @@
   "regions": ["hnd1"],
   "rewrites": [
     { "source": "/((?!api/|assets/).*)", "destination": "/index.html" }
+  ],
+  "crons": [
+    { "path": "/api/cb?action=sweep", "schedule": "0 3 * * *" }
   ]
 }

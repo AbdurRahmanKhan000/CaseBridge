@@ -38,5 +38,9 @@ export function toCoreRequest(action: string, body: unknown, headers: Headers, s
     cookies: parseCookies(one(headers.cookie)),
     ip: forwarded || socketAddress || 'unknown',
     secure: proto === 'https',
+    origin: (() => {
+      const host = one(headers['x-forwarded-host']) || one(headers.host);
+      return host ? `${proto === 'https' ? 'https' : 'http'}://${host}` : undefined;
+    })(),
   };
 }
